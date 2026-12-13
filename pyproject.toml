@@ -14,6 +14,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "botocore[crt]>=1.44.23",
     "pytest>=8",
     "ruff>=0.6",
 ]

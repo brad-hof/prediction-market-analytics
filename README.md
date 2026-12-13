@@ -2,7 +2,7 @@
 
 A data pipeline for Kalshi sports prediction markets. It pulls the history of trades and 1-minute candlesticks for game-winner markets, keeps the history up to date every week, and stores it in AWS S3 as Parquet files that analysis agents can read.
 
-> **Status:** early development. Phase 1 (project skeleton) is done; the API client and the pipeline come next.
+> **Status:** early development. Extract, clean and load work for a single week; scheduling, the full backfill and the agents come next.
 
 ## Sports covered
 
@@ -46,6 +46,7 @@ Kalshi REST API ──► extract   (rate-limited, retries, pagination)
 
 | Column | Type | Meaning |
 |---|---|---|
+| `trade_id` | string | Kalshi's unique trade ID (used to remove duplicates) |
 | `ticker` | string | Kalshi market ticker |
 | `ts` | timestamp (UTC) | When the trade happened |
 | `price` | uint8 | YES price in cents (1–99) |
@@ -60,6 +61,20 @@ Kalshi REST API ──► extract   (rate-limited, retries, pagination)
 | `ts` | timestamp (UTC) | End of the minute |
 | `bid_o`, `bid_h`, `bid_l`, `bid_c` | float | Best YES bid: open, high, low, close |
 | `ask_o`, `ask_h`, `ask_l`, `ask_c` | float | Best YES ask: open, high, low, close |
+| `volume` | float | Contracts traded in the minute |
+| `open_interest` | float | Contracts outstanding at the end of the minute |
+
+Bid and ask are in dollars (0.01 to 0.99), empty when that side of the book was empty. Kalshi skips minutes where nothing changed.
+
+**markets** (one row per market open during the week, as it looked when the week was pulled)
+
+| Column | Type | Meaning |
+|---|---|---|
+| `ticker`, `event_ticker` | string | The market and the game it belongs to |
+| `title`, `yes_sub_title` | string | What YES means, e.g. "Denver wins" |
+| `status`, `result` | string | Market state; `yes` / `no` once settled |
+| `open_time`, `close_time`, `settlement_ts` | timestamp (UTC) | Market lifecycle |
+| `volume` | float | Total contracts traded in the market so far |
 
 ## Setup
 
@@ -70,6 +85,16 @@ uv sync                 # create the virtual environment and install dependencie
 cp .env.example .env    # then fill in your bucket name and AWS profile
 uv run pytest           # run the tests
 ```
+
+Run the pipeline:
+
+```bash
+uv run python -m pma.weekly                                   # last complete week, every in-season sport
+uv run python -m pma.weekly --week 2026-11-30 --sports NBA    # one sport and week
+uv run python -m pma.weekly --week 2026-11-30 --sports NBA --from-raw --no-upload   # reuse saved raw JSON, no S3
+```
+
+Each run prints one line per sport (rows kept and dropped per table) and a final summary. Raw JSON is kept in `data/raw/` and the Parquet files in `data/clean/`, both git-ignored.
 
 Kalshi's market-data endpoints are public, so no Kalshi API key is needed.
 

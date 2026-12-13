@@ -1,0 +1,125 @@
+"""Small client for Kalshi's public market-data API (no API key needed).
+
+Handles the parts every request needs: a shared rate limit, retries with growing waits on
+rate-limit (429) and server (5xx) errors, and cursor pagination.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import re
+import threading
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import requests
+
+BASE_URL = "https://api.elections.kalshi.com/trade-api/v2"
+PAGE_SIZE = 1000
+
+log = logging.getLogger(__name__)
+
+
+class RateLimiter:
+    """Allows at most one request every `min_interval` seconds, across all threads."""
+
+    def __init__(self, min_interval: float, clock=time.monotonic, sleep=time.sleep):
+        self.min_interval = min_interval
+        self._clock, self._sleep = clock, sleep
+        self._lock = threading.Lock()
+        self._next = 0.0
+
+    def wait(self) -> None:
+        with self._lock:
+            now = self._clock()
+            if self._next > now:
+                self._sleep(self._next - now)
+                now = self._next
+            self._next = now + self.min_interval
+
+
+class KalshiError(RuntimeError):
+    pass
+
+
+class KalshiClient:
+    def __init__(
+        self,
+        base_url: str = BASE_URL,
+        min_interval: float = 0.1,
+        tries: int = 8,
+        max_backoff: float = 60.0,
+        timeout: tuple[float, float] = (10, 30),
+        session_factory=requests.Session,
+        sleep=time.sleep,
+    ):
+        self.base_url = base_url.rstrip("/")
+        self.limiter = RateLimiter(min_interval, sleep=sleep)
+        self.tries, self.max_backoff, self.timeout = tries, max_backoff, timeout
+        self._session_factory, self._sleep = session_factory, sleep
+        self._local = threading.local()  # one HTTP session per thread
+
+    def _session(self) -> requests.Session:
+        if not hasattr(self._local, "s"):
+            self._local.s = self._session_factory()
+        return self._local.s
+
+    def _backoff(self, attempt: int) -> None:
+        self._sleep(min(self.max_backoff, 2**attempt))
+
+    def get(self, path: str, params: dict | None = None, allow_404: bool = False) -> dict | None:
+        """GET one endpoint. Returns the JSON body, or None for a 404 when allow_404 is set."""
+        url = self.base_url + path
+        for attempt in range(self.tries):
+            self.limiter.wait()
+            try:
+                r = self._session().get(url, params=params, timeout=self.timeout)
+            except requests.RequestException as e:
+                log.warning("network error on %s (attempt %d): %s", path, attempt + 1, e)
+                self._local.s = self._session_factory()  # drop a possibly broken connection
+                self._backoff(attempt)
+                continue
+            if r.status_code == 429 or r.status_code >= 500:
+                log.warning("HTTP %d on %s (attempt %d)", r.status_code, path, attempt + 1)
+                self._backoff(attempt)
+                continue
+            if r.status_code == 404 and allow_404:
+                return None
+            if r.status_code >= 400:
+                raise KalshiError(f"HTTP {r.status_code} on {path} {params}: {r.text[:200]}")
+            return r.json()
+        raise KalshiError(f"gave up after {self.tries} tries: {path} {params}")
+
+    def paginate(self, path: str, key: str, params: dict | None = None) -> Iterator[dict[str, Any]]:
+        """Yield every item under `key`, following Kalshi's cursor across pages."""
+        cursor = None
+        while True:
+            p = dict(params or {}, limit=PAGE_SIZE)
+            if cursor:
+                p["cursor"] = cursor
+            body = self.get(path, p) or {}
+            yield from body.get(key) or []
+            cursor = body.get("cursor")
+            if not cursor:
+                return
+
+    def historical_cutoff(self) -> dict[str, dt.datetime]:
+        """When Kalshi moves data to the /historical endpoints. Keys: market_settled_ts,
+        trades_created_ts, and others; values are UTC datetimes."""
+        body = self.get("/historical/cutoff") or {}
+        return {k: parse_ts(v) for k, v in body.items() if isinstance(v, str)}
+
+
+_FRACTION = re.compile(r"(\.\d{6})\d+")
+
+
+def parse_ts(s: str) -> dt.datetime:
+    """Parse Kalshi's ISO-8601 timestamps ('2026-12-13T19:02:44.0672Z') to aware UTC datetimes.
+    Digits past microseconds are dropped, since Python datetimes stop at microseconds."""
+    return dt.datetime.fromisoformat(_FRACTION.sub(r"\1", s)).astimezone(dt.UTC)
+
+
+def to_unix(t: dt.datetime) -> int:
+    return int(t.timestamp())

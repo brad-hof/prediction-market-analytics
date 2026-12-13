@@ -60,6 +60,7 @@ class KalshiClient:
         self.tries, self.max_backoff, self.timeout = tries, max_backoff, timeout
         self._session_factory, self._sleep = session_factory, sleep
         self._local = threading.local()  # one HTTP session per thread
+        self.retries = 0  # requests retried so far (rate limits, server or network errors)
 
     def _session(self) -> requests.Session:
         if not hasattr(self._local, "s"):
@@ -67,6 +68,7 @@ class KalshiClient:
         return self._local.s
 
     def _backoff(self, attempt: int) -> None:
+        self.retries += 1
         self._sleep(min(self.max_backoff, 2**attempt))
 
     def get(self, path: str, params: dict | None = None, allow_404: bool = False) -> dict | None:

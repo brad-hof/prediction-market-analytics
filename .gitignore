@@ -23,3 +23,6 @@ PLAN.md
 
 # macOS
 .DS_Store
+
+# Local settings with machine-specific paths
+*.local.yaml

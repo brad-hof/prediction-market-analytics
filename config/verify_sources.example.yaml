@@ -1,0 +1,5 @@
+# Copy to verify_sources.local.yaml (git-ignored) and point each sport at an earlier,
+# independent pull of Kalshi trades: Parquet files with ticker, created_time and count
+# (or count_fp) columns. Globs are allowed; ** matches any number of folders.
+NBA:
+  - /path/to/earlier/pull/NBA/trades/*.parquet

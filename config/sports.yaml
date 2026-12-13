@@ -1,0 +1,35 @@
+# Kalshi game-winner series pulled by the pipeline (v1: game-winner markets only).
+# season_months: months (1-12) when the sport has games; the weekly job skips a sport outside them.
+# first_data: earliest trade seen in the original dataset, for reference.
+
+backfill_start: 2025-04-16
+
+sports:
+  NBA:
+    series: KXNBAGAME
+    season_months: [10, 11, 12, 1, 2, 3, 4, 5, 6]
+    first_data: 2025-10-21
+  NHL:
+    series: KXNHLGAME
+    season_months: [10, 11, 12, 1, 2, 3, 4, 5, 6]
+    first_data: 2025-04-19
+  NFL:
+    series: KXNFLGAME
+    season_months: [9, 10, 11, 12, 1, 2]
+    first_data: 2025-09-05
+  MLB:
+    series: KXMLBGAME
+    season_months: [3, 4, 5, 6, 7, 8, 9, 10, 11]
+    first_data: 2025-04-16
+  NCAAB:
+    series: KXNCAAMBGAME
+    season_months: [11, 12, 1, 2, 3, 4]
+    first_data: 2025-11-03
+  ATP:
+    series: KXATPMATCH
+    season_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    first_data: 2025-06-18
+  ATP_CHALLENGER:
+    series: KXATPCHALLENGERMATCH
+    season_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    first_data: 2026-01-13

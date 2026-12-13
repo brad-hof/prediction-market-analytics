@@ -139,10 +139,18 @@ def extract(
     start: dt.datetime,
     end: dt.datetime,
     workers: int = 4,
+    all_markets: list[dict] | None = None,
+    cutoff: dt.datetime | None = None,
 ) -> dict[str, list[dict]]:
-    """Raw markets, trades and candles for one sport in [start, end)."""
-    markets = markets_in_window(list_markets(client, sport.series), start, end)
-    cutoff = client.historical_cutoff().get("market_settled_ts")
+    """Raw markets, trades and candles for one sport in [start, end).
+
+    A backfill passes `all_markets` and `cutoff` once per sport, so they aren't re-fetched
+    for every week."""
+    if all_markets is None:
+        all_markets = list_markets(client, sport.series)
+    if cutoff is None:
+        cutoff = client.historical_cutoff().get("market_settled_ts")
+    markets = markets_in_window(all_markets, start, end)
     log.info("%s: %d markets open in the window", sport.name, len(markets))
 
     with ThreadPoolExecutor(workers) as pool:

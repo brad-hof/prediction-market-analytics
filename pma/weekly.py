@@ -68,12 +68,14 @@ def run_sport(
     from_raw: bool,
     upload: bool,
     s3=None,
+    all_markets: list[dict] | None = None,
+    cutoff: dt.datetime | None = None,
 ) -> dict:
     start, end = extract.week_bounds(week)
     raw_folder = raw_dir / sport.name / week.isoformat()
     raw = read_raw(raw_folder) if from_raw else None
     if raw is None:
-        raw = extract.extract(client, sport, start, end)
+        raw = extract.extract(client, sport, start, end, all_markets=all_markets, cutoff=cutoff)
         for t, rows in raw.items():
             extract.save_jsonl_gz(rows, raw_folder / f"{t}.jsonl.gz")
     else:

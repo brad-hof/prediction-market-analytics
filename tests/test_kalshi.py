@@ -23,7 +23,7 @@ def test_retries_rate_limit_and_server_errors_then_succeeds():
     replies = iter([FakeResponse(429), FakeResponse(503), {"ok": True}])
     client, calls = fake_client(lambda path, params: next(replies))
     assert client.get("/x") == {"ok": True}
-    assert len(calls) == 3
+    assert len(calls) == 3 and client.retries == 2
 
 
 def test_retries_network_errors():

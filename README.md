@@ -94,6 +94,16 @@ uv run python -m pma.weekly --week 2026-11-30 --sports NBA    # one sport and we
 uv run python -m pma.weekly --week 2026-11-30 --sports NBA --from-raw --no-upload   # reuse saved raw JSON, no S3
 ```
 
+Rebuild the full history (run on your own machine; it takes hours):
+
+```bash
+caffeinate -i uv run python -m pma.backfill pull --sports NBA   # API -> local Parquet, one week at a time
+uv run python -m pma.backfill upload                             # local Parquet -> S3, skipping identical files
+uv run python -m pma.verify --sports NBA                         # compare against an earlier pull (see below)
+```
+
+`pull` records each finished week, so re-running the same command resumes where it stopped. Download and upload are separate steps, so a long download never fails because cloud credentials expired.
+
 Each run prints one line per sport (rows kept and dropped per table) and a final summary. Raw JSON is kept in `data/raw/` and the Parquet files in `data/clean/`, both git-ignored.
 
 Kalshi's market-data endpoints are public, so no Kalshi API key is needed.
@@ -107,3 +117,8 @@ tests/        unit tests
 agents/       Claude Code agent skills (SKILL.md) for weekly analysis
 .github/      the weekly GitHub Actions workflow
 ```
+
+## Verification
+
+`pma.verify` checks the rebuilt history against an earlier, independently written pull of the same Kalshi data. For every market it compares the number of trades and the total contracts over the time both sources cover, and writes a report listing any market that differs. Point it at the earlier files with `config/verify_sources.local.yaml` (copy the `.example` file).
+

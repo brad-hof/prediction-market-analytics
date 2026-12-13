@@ -40,6 +40,19 @@ def load(path: Path = CONFIG_PATH) -> Config:
     return Config(raw["backfill_start"], sports)
 
 
+def load_dotenv(path: Path = CONFIG_PATH.parent.parent / ".env") -> None:
+    """Read KEY=VALUE lines from .env into the environment. Real environment variables win,
+    so GitHub Actions secrets override a local file."""
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
 def bucket() -> str:
     """S3 bucket name. Kept out of the repo because it contains the AWS account ID."""
     name = os.environ.get("PMA_BUCKET")
@@ -48,4 +61,6 @@ def bucket() -> str:
     return name
 
 
-S3_PREFIX = os.environ.get("PMA_PREFIX", "pma")
+def s3_prefix() -> str:
+    """Top folder in the bucket. Read when called, so a .env loaded at startup applies."""
+    return os.environ.get("PMA_PREFIX", "pma").strip("/")

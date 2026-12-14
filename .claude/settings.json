@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv run python -m pma.dataset:*)",
+      "Bash(uv run python -m pma.edge:*)",
+      "Bash(uv run python -m pma.portfolio:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(**/*.pem)",
+      "Read(./data/portfolio/**)"
+    ]
+  }
+}

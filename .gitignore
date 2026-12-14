@@ -21,6 +21,11 @@ checkpoints/
 # Local planning notes (mention private paths)
 PLAN.md
 
+# Agent output and private agent skills
+reports/
+.claude/skills/private-*/
+.claude/settings.local.json
+
 # macOS
 .DS_Store
 

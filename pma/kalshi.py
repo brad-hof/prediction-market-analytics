@@ -14,8 +14,9 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
@@ -58,7 +59,10 @@ class KalshiClient:
         timeout: tuple[float, float] = (10, 30),
         session_factory=requests.Session,
         sleep=time.sleep,
+        auth: Callable[[str, str], dict[str, str]] | None = None,
     ):
+        """`auth(method, path)` returns extra headers for a signed request (see pma.portfolio);
+        market data needs none."""
         self.base_url = base_url.rstrip("/")
         self.limiter = RateLimiter(min_interval, sleep=sleep)
         self.tries, self.max_backoff, self.timeout = tries, max_backoff, timeout
@@ -66,6 +70,8 @@ class KalshiClient:
         self._session_factory, self._sleep = session_factory, sleep
         self._local = threading.local()  # one HTTP session per thread
         self.retries = 0  # requests retried so far (rate limits, server or network errors)
+        self.auth = auth
+        self._api_path = urlparse(self.base_url).path  # e.g. /trade-api/v2, part of what is signed
 
     def _session(self) -> requests.Session:
         if not hasattr(self._local, "s"):
@@ -85,8 +91,9 @@ class KalshiClient:
         limited, waited = 0, 0.0  # 429s: give up after waiting self.rate_limit_patience seconds
         while True:
             self.limiter.wait()
+            headers = self.auth("GET", self._api_path + path) if self.auth else None
             try:
-                r = self._session().get(url, params=params, timeout=self.timeout)
+                r = self._session().get(url, params=params, timeout=self.timeout, headers=headers)
             except requests.RequestException as e:
                 errors += 1
                 log.warning("network error on %s (attempt %d): %s", path, errors, e)
@@ -117,11 +124,13 @@ class KalshiClient:
                 raise KalshiError(f"HTTP {r.status_code} on {path} {params}: {r.text[:200]}")
             return r.json()
 
-    def paginate(self, path: str, key: str, params: dict | None = None) -> Iterator[dict[str, Any]]:
+    def paginate(
+        self, path: str, key: str, params: dict | None = None, page_size: int = PAGE_SIZE
+    ) -> Iterator[dict[str, Any]]:
         """Yield every item under `key`, following Kalshi's cursor across pages."""
         cursor = None
         while True:
-            p = dict(params or {}, limit=PAGE_SIZE)
+            p = dict(params or {}, limit=page_size)
             if cursor:
                 p["cursor"] = cursor
             body = self.get(path, p) or {}

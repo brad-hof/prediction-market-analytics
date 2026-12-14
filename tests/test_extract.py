@@ -66,6 +66,37 @@ def test_fetch_trades_merges_dedupes_and_trims_to_window():
     assert [p for p, _ in calls] == ["/historical/trades", "/markets/trades"]
 
 
+def test_trade_paths_follow_the_cutoff():
+    day = dt.timedelta(days=1)
+    both = ["/historical/trades", "/markets/trades"]
+    assert extract.trade_paths(START, END, None) == both
+    assert extract.trade_paths(START, END, END) == ["/historical/trades"]  # week ended by cutoff
+    assert extract.trade_paths(START, END, START + 3 * day) == both  # cutoff inside the week
+    assert extract.trade_paths(START, END, START - day / 2) == both  # too close: cutoff may move
+    assert extract.trade_paths(START, END, START - day) == ["/markets/trades"]
+
+
+def test_fetch_trades_asks_only_historical_for_old_weeks():
+    client, calls = fake_client(lambda path, params: {"trades": [trade("1", "2026-12-01T00:00:00Z")]})
+    got = extract.fetch_trades(client, "T", START, END, trades_cutoff=END + dt.timedelta(days=30))
+    assert [t["trade_id"] for t in got] == ["1"]
+    assert [p for p, _ in calls] == ["/historical/trades"]
+
+
+def test_progress_logs_at_most_every_interval(caplog):
+    now = [0.0]
+    prog = extract.Progress("NBA 2026-11-30", 3, every=120, clock=lambda: now[0])
+    with caplog.at_level("INFO", logger="pma.extract"):
+        prog.add("trades", 10)  # 0 s: too soon
+        now[0] = 130
+        prog.add("trades", 5)  # logs
+        now[0] = 200
+        prog.add("candles", 7)  # 70 s after the last line: too soon
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == ["NBA 2026-11-30: trades 2/3 markets (15 rows), candles 0/3 markets (0 rows), 130s"]
+    assert prog.done == {"trades": 2, "candles": 1}
+
+
 def candle(end_ts):
     return {"end_period_ts": end_ts, "yes_bid": {"close": "0.50"}}
 
@@ -119,15 +150,17 @@ def test_extract_end_to_end_with_fake_api():
         if path.endswith("/markets"):
             return {"markets": mkts if path == "/markets" else []}
         if path == "/historical/cutoff":
-            return {"market_settled_ts": "2026-10-14T00:00:00Z"}
+            return {"market_settled_ts": "2026-10-14T00:00:00Z",
+                    "trades_created_ts": "2026-10-14T00:00:00Z"}
         if path.endswith("/trades"):
             live = path == "/markets/trades"
             return {"trades": [trade("x", "2026-12-01T01:00:00Z", "KXNBAGAME-A")] if live else []}
         return {"candlesticks": [candle(s1)]}
 
-    client, _ = fake_client(handler)
+    client, calls = fake_client(handler)
     raw = extract.extract(client, sport, START, END, workers=2)
     assert [len(raw[k]) for k in ("markets", "trades", "candles")] == [1, 1, 1]
+    assert "/historical/trades" not in [p for p, _ in calls]  # the week is past the cutoff
 
 
 def test_week_bounds_requires_monday():

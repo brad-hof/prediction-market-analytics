@@ -2,7 +2,7 @@
 
 A data pipeline for Kalshi sports prediction markets. It pulls the history of trades and 1-minute candlesticks for game-winner markets, keeps the history up to date every week, and stores it in AWS S3 as Parquet files that analysis agents can read.
 
-> **Status:** early development. Extract, clean and load work for a single week; scheduling, the full backfill and the agents come next.
+> **Status:** early development. Extract, clean, load, the backfill and the weekly GitHub Actions schedule are built; the agents come next.
 
 ## Sports covered
 
@@ -36,7 +36,8 @@ Kalshi REST API ──► extract   (rate-limited, retries, pagination)
    Claude Code agents (agents/*/SKILL.md) ──► weekly report
 ```
 
-- **Weekly ETL:** a GitHub Actions job runs once a week and processes the last complete Monday–Sunday week (UTC). Each trade is stored under the week of its own timestamp, so re-running a week rewrites the same file and never duplicates data.
+- **Weekly ETL:** a GitHub Actions job ([`.github/workflows/weekly.yml`](.github/workflows/weekly.yml)) runs every Monday at 08:00 UTC and processes the last complete Monday–Sunday week (UTC). Each trade is stored under the week of its own timestamp, so re-running a week rewrites the same file and never duplicates data.
+- **API limits:** requests are spaced about 0.1 s apart. When Kalshi answers "too many requests" (HTTP 429), the client keeps backing off for up to 10 minutes instead of failing the week; server errors still stop after 8 tries. Kalshi moves older data to separate `/historical` endpoints at a cutoff that advances daily, so each week asks only the endpoint(s) that can hold its trades.
 - **Backfill:** a one-off command that re-pulls the full history through the API. It runs locally because it takes longer than a GitHub Actions job is allowed to run.
 - **Storage:** the S3 bucket has versioning, server-side encryption and access logging turned on. The `sport=/table=/week=` folder layout lets Pandas, DuckDB and Athena read a whole folder as one table.
 
@@ -104,9 +105,18 @@ uv run python -m pma.verify --sports NBA                         # compare again
 
 `pull` records each finished week, so re-running the same command resumes where it stopped. Download and upload are separate steps, so a long download never fails because cloud credentials expired.
 
-Each run prints one line per sport (rows kept and dropped per table) and a final summary. Raw JSON is kept in `data/raw/` and the Parquet files in `data/clean/`, both git-ignored.
+Long weeks print a progress line every 2 minutes. Each run prints one line per sport (rows kept and dropped per table) and a final summary. Raw JSON is kept in `data/raw/` and the Parquet files in `data/clean/`, both git-ignored.
 
 Kalshi's market-data endpoints are public, so no Kalshi API key is needed.
+
+## Scheduled run (GitHub Actions)
+
+The workflow signs in to AWS with GitHub's OIDC token, so no AWS keys are stored in GitHub. It needs:
+
+1. **In AWS:** an IAM OIDC identity provider for `token.actions.githubusercontent.com` (audience `sts.amazonaws.com`) and a role whose trust policy accepts only this repository's `main` branch. The `sub` claim for repositories created after 15 July 2026 includes numeric IDs, e.g. `repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main`; GitHub shows the exact prefix at `GET /repos/{owner}/{repo}/actions/oidc/customization/sub`. The role's only permissions are `s3:PutObject` and `s3:GetObject` (to confirm the upload) on `arn:aws:s3:::<bucket>/pma/*`.
+2. **In GitHub** (Settings → Secrets and variables → Actions): `AWS_ROLE_ARN` (the role) and `PMA_BUCKET` (the bucket name).
+
+It runs the tests first, then `pma.weekly`. It can also be started by hand from the Actions tab, with an optional week and list of sports. If any sport fails, the run is marked failed and GitHub emails the repository owner; re-running the same week is safe.
 
 ## Project layout
 

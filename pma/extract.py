@@ -1,8 +1,9 @@
 """Extract raw Kalshi data (markets, trades, 1-minute candles) for one sport and time window.
 
 Everything returned here is Kalshi's raw JSON (as dicts); cleaning happens in transform.py.
-Kalshi moves older data to /historical endpoints, so each fetch asks both the historical and
-the live endpoint and merges the results.
+Kalshi moves older data to /historical endpoints, at a cutoff that advances about a day each day.
+A week that ended before the trade cutoff is read from /historical only, a week that starts well
+after it from the live endpoint only, and a week near the cutoff from both, merged.
 
 Run one sport and week and save the raw JSON locally:
     uv run python -m pma.extract --sport NBA --week 2026-11-30
@@ -15,6 +16,7 @@ import datetime as dt
 import gzip
 import json
 import logging
+import threading
 import time
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +26,10 @@ from pma import config
 from pma.kalshi import KalshiClient, parse_ts, to_unix
 
 MAX_CANDLES_PER_REQUEST = 4900  # Kalshi caps a candlestick request at 5,000 periods
+# The cutoff can move forward while a week is being pulled, so a week is read from the live
+# endpoint only when it starts at least this long after the cutoff.
+LIVE_ONLY_MARGIN = dt.timedelta(days=1)
+PROGRESS_EVERY = 120.0  # seconds between progress lines while a week is being pulled
 
 log = logging.getLogger(__name__)
 
@@ -60,11 +66,30 @@ def markets_in_window(markets: Iterable[dict], start: dt.datetime, end: dt.datet
 
 # ---------- trades ----------
 
-def fetch_trades(client: KalshiClient, ticker: str, start: dt.datetime, end: dt.datetime) -> list[dict]:
+def trade_paths(start: dt.datetime, end: dt.datetime, trades_cutoff: dt.datetime | None) -> list[str]:
+    """The trade endpoints that can hold trades in [start, end).
+
+    Trades created before the cutoff are all in /historical (checked against the live endpoint
+    on 2026-12-14: it had none that /historical lacked), and newer ones only in the live one."""
+    if trades_cutoff is not None:
+        if end <= trades_cutoff:
+            return ["/historical/trades"]
+        if start >= trades_cutoff + LIVE_ONLY_MARGIN:
+            return ["/markets/trades"]
+    return ["/historical/trades", "/markets/trades"]
+
+
+def fetch_trades(
+    client: KalshiClient,
+    ticker: str,
+    start: dt.datetime,
+    end: dt.datetime,
+    trades_cutoff: dt.datetime | None = None,
+) -> list[dict]:
     """All trades in one market with start <= created_time < end, de-duplicated on trade_id."""
     params = {"ticker": ticker, "min_ts": to_unix(start), "max_ts": to_unix(end) + 1}
     by_id: dict[str, dict] = {}
-    for path in ("/historical/trades", "/markets/trades"):
+    for path in trade_paths(start, end, trades_cutoff):
         for t in client.paginate(path, "trades", params):
             by_id[t["trade_id"]] = t
     rows = [t for t in by_id.values() if start <= parse_ts(t["created_time"]) < end]
@@ -133,6 +158,31 @@ def fetch_candles(
 
 # ---------- one sport, one window ----------
 
+class Progress:
+    """Logs how far a week has got, at most once every `every` seconds, from any thread."""
+
+    def __init__(self, label: str, markets: int, every: float = PROGRESS_EVERY, clock=time.monotonic):
+        self.label, self.markets, self.every, self._clock = label, markets, every, clock
+        self._lock = threading.Lock()
+        self._t0 = self._last = clock()
+        self.done = {"trades": 0, "candles": 0}
+        self.rows = {"trades": 0, "candles": 0}
+
+    def add(self, kind: str, rows: int) -> None:
+        with self._lock:
+            self.done[kind] += 1
+            self.rows[kind] += rows
+            now = self._clock()
+            if now - self._last < self.every:
+                return
+            self._last = now
+            log.info(
+                "%s: trades %d/%d markets (%s rows), candles %d/%d markets (%s rows), %.0fs",
+                self.label, self.done["trades"], self.markets, f"{self.rows['trades']:,}",
+                self.done["candles"], self.markets, f"{self.rows['candles']:,}", now - self._t0,
+            )
+
+
 def extract(
     client: KalshiClient,
     sport: config.Sport,
@@ -140,24 +190,35 @@ def extract(
     end: dt.datetime,
     workers: int = 4,
     all_markets: list[dict] | None = None,
-    cutoff: dt.datetime | None = None,
+    cutoff: dict[str, dt.datetime] | None = None,
 ) -> dict[str, list[dict]]:
     """Raw markets, trades and candles for one sport in [start, end).
 
-    A backfill passes `all_markets` and `cutoff` once per sport, so they aren't re-fetched
-    for every week."""
+    `cutoff` is `client.historical_cutoff()`. A backfill passes `all_markets` once per sport,
+    so the market list isn't re-fetched for every week."""
     if all_markets is None:
         all_markets = list_markets(client, sport.series)
     if cutoff is None:
-        cutoff = client.historical_cutoff().get("market_settled_ts")
+        cutoff = client.historical_cutoff()
+    settled_cutoff, trades_cutoff = cutoff.get("market_settled_ts"), cutoff.get("trades_created_ts")
     markets = markets_in_window(all_markets, start, end)
-    log.info("%s: %d markets open in the window", sport.name, len(markets))
+    label = f"{sport.name} {start:%Y-%m-%d}"
+    log.info("%s: %d markets open in the window", label, len(markets))
+    progress = Progress(label, len(markets))
+
+    def trades_of(m: dict) -> list[dict]:
+        rows = fetch_trades(client, m["ticker"], start, end, trades_cutoff)
+        progress.add("trades", len(rows))
+        return rows
+
+    def candles_of(m: dict) -> list[dict]:
+        rows = fetch_candles(client, sport.series, m, start, end, settled_cutoff)
+        progress.add("candles", len(rows))
+        return rows
 
     with ThreadPoolExecutor(workers) as pool:
-        trades = pool.map(lambda m: fetch_trades(client, m["ticker"], start, end), markets)
-        candles = pool.map(
-            lambda m: fetch_candles(client, sport.series, m, start, end, cutoff), markets
-        )
+        trades = pool.map(trades_of, markets)
+        candles = pool.map(candles_of, markets)
         return {
             "markets": markets,
             "trades": [t for ts in trades for t in ts],

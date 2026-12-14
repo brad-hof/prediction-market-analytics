@@ -3,6 +3,7 @@ name = "prediction-market-analytics"
 version = "0.1.0"
 description = "Automated Prediction Market Analytics Engine: weekly Kalshi sports data pipeline to AWS S3"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
 dependencies = [
     "boto3>=1.35",

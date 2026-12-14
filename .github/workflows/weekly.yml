@@ -1,0 +1,84 @@
+# Weekly ETL: pull last week's Kalshi data for every in-season sport, clean it, write Parquet
+# and append it to the week-partitioned dataset in S3.
+#
+# AWS access uses GitHub's OIDC token and a role that only this repo's main branch can assume
+# (no stored AWS keys). Repo secrets needed: AWS_ROLE_ARN and PMA_BUCKET.
+
+name: Weekly ETL
+
+on:
+  schedule:
+    - cron: "0 8 * * 1"  # Mondays 08:00 UTC, after the Monday-Sunday week has closed
+  workflow_dispatch:
+    inputs:
+      week:
+        description: "Monday of the week to run, YYYY-MM-DD (blank: last complete week)"
+        required: false
+        default: ""
+      sports:
+        description: "Sports separated by spaces, e.g. NBA NHL (blank: every sport in season)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write  # lets the job request the OIDC token AWS checks
+  contents: read
+
+concurrency:
+  group: weekly-etl  # never run two weekly jobs at once
+  cancel-in-progress: false
+
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      PMA_BUCKET: ${{ secrets.PMA_BUCKET }}
+      PMA_PREFIX: pma
+      AWS_REGION: us-east-2
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Tests
+        run: uv run pytest -q
+
+      - name: AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          role-session-name: pma-weekly-${{ github.run_id }}
+          role-duration-seconds: 10800  # matches the job's 3-hour limit
+          aws-region: us-east-2
+
+      - name: Weekly ETL
+        shell: bash
+        env:
+          WEEK: ${{ inputs.week }}
+          SPORTS: ${{ inputs.sports }}
+        run: |
+          set -o pipefail
+          args=()
+          if [ -n "$WEEK" ]; then args+=(--week "$WEEK"); fi
+          if [ -n "$SPORTS" ]; then read -ra s <<< "$SPORTS"; args+=(--sports "${s[@]}"); fi
+          uv run python -m pma.weekly "${args[@]}" 2>&1 | tee weekly.log
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Weekly ETL"
+            echo '```'
+            # one line per sport plus the totals line (progress lines left out)
+            grep -E "^[0-9:]+ [A-Z_]+ [0-9-]+: [0-9,]+ trades|^[0-9:]+ week |failed" weekly.log \
+              || echo "no summary lines; see the Weekly ETL step log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

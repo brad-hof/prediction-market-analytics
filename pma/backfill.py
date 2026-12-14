@@ -63,7 +63,6 @@ def pull_sport(
 ) -> dict:
     t0 = time.monotonic()
     all_markets = extract.list_markets(client, sport.series)
-    cutoff = client.historical_cutoff().get("market_settled_ts")
     weeks = weeks_between(first_market_week(all_markets, start), last_week)
     done_dir = state_dir / sport.name
     todo = [w for w in weeks if not (done_dir / f"{w}.json").exists()]
@@ -76,6 +75,7 @@ def pull_sport(
     totals = {"trades": 0, "candles": 0, "markets": 0}
     for i, week in enumerate(todo, 1):
         tw, retries0 = time.monotonic(), client.retries
+        cutoff = client.historical_cutoff()  # it moves forward daily, so re-read it each week
         summary = weekly.run_sport(
             sport, week, client=client, raw_dir=raw_dir, clean_dir=clean_dir,
             from_raw=True, upload=False, all_markets=all_markets, cutoff=cutoff,
@@ -171,8 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
-    # one line per week is enough: retries are counted in that line instead of logged one by one
-    logging.getLogger("pma.extract").setLevel(logging.WARNING)
+    # retries are counted in each week's summary line instead of logged one by one
     logging.getLogger("pma.kalshi").setLevel(logging.ERROR)
     config.load_dotenv()
     cfg = config.load()

@@ -46,6 +46,23 @@ def test_gives_up_after_max_tries():
     assert len(calls) == 3
 
 
+def test_keeps_waiting_on_rate_limits_past_max_tries():
+    replies = iter([FakeResponse(429)] * 12 + [{"ok": True}])
+    client, calls = fake_client(lambda path, params: next(replies), tries=3)
+    assert client.get("/x") == {"ok": True}
+    assert len(calls) == 13 and client.retries == 12
+
+
+def test_gives_up_on_rate_limits_after_patience():
+    slept = []
+    client, _ = fake_client(lambda path, params: FakeResponse(429), rate_limit_patience=600)
+    client._sleep = slept.append
+    with pytest.raises(KalshiError, match="still rate-limited"):
+        client.get("/x")
+    assert sum(slept) >= 600 and sum(slept[:-1]) < 600  # waits 1, 2, 4 ... 60 s, about 10 min
+    assert max(slept) == 60
+
+
 def test_404_is_none_only_when_allowed():
     client, _ = fake_client(lambda path, params: FakeResponse(404))
     assert client.get("/x", allow_404=True) is None

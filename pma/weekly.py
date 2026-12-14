@@ -69,7 +69,7 @@ def run_sport(
     upload: bool,
     s3=None,
     all_markets: list[dict] | None = None,
-    cutoff: dt.datetime | None = None,
+    cutoff: dict[str, dt.datetime] | None = None,
 ) -> dict:
     start, end = extract.week_bounds(week)
     raw_folder = raw_dir / sport.name / week.isoformat()

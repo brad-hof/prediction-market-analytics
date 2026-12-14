@@ -19,12 +19,14 @@ class FakeSession:
     """Calls `handler(path, params)` for each GET. The handler returns a FakeResponse,
     a dict (sent as a 200), or raises requests.RequestException."""
 
-    def __init__(self, handler: Callable, base: str, calls: list):
+    def __init__(self, handler: Callable, base: str, calls: list, headers: list | None = None):
         self.handler, self.base, self.calls = handler, base, calls
+        self.headers = headers if headers is not None else []
 
-    def get(self, url, params=None, timeout=None):
+    def get(self, url, params=None, timeout=None, headers=None):
         path = url[len(self.base):]
         self.calls.append((path, dict(params or {})))
+        self.headers.append(headers)
         out = self.handler(path, dict(params or {}))
         return out if isinstance(out, FakeResponse) else FakeResponse(200, out)
 

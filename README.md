@@ -2,7 +2,7 @@
 
 A data pipeline for Kalshi sports prediction markets. It pulls the history of trades and 1-minute candlesticks for game-winner markets, keeps the history up to date every week, and stores it in AWS S3 as Parquet files that analysis agents can read.
 
-> **Status:** early development. Extract, clean, load, the backfill and the weekly GitHub Actions schedule are built; the agents come next.
+> **Status:** early development. Extract, clean, load, the backfill, the weekly GitHub Actions schedule and the analysis agents are built.
 
 ## Sports covered
 
@@ -33,7 +33,7 @@ Kalshi REST API ──► extract   (rate-limited, retries, pagination)
    s3://<bucket>/pma/sport=NBA/table=trades/week=2026-12-07/part-0.parquet
                       │
                       ▼
-   Claude Code agents (agents/*/SKILL.md) ──► weekly report
+   Claude Code agents (.claude/skills/*/SKILL.md) ──► weekly report
 ```
 
 - **Weekly ETL:** a GitHub Actions job ([`.github/workflows/weekly.yml`](.github/workflows/weekly.yml)) runs every Monday at 08:00 UTC and processes the last complete Monday–Sunday week (UTC). Each trade is stored under the week of its own timestamp, so re-running a week rewrites the same file and never duplicates data.
@@ -118,13 +118,24 @@ The workflow signs in to AWS with GitHub's OIDC token, so no AWS keys are stored
 
 It runs the tests first, then `pma.weekly`. It can also be started by hand from the Actions tab, with an optional week and list of sports. If any sport fails, the run is marked failed and GitHub emails the repository owner; re-running the same week is safe.
 
+## Weekly analysis agents
+
+Two Claude Code agents with custom `SKILL.md` files read the S3 dataset each week: a **portfolio tracker** (your Kalshi fills, read with a read-only API key: P/L, record, open positions and execution against nearby market prices) and a **market-edge analyst** (calibration by price band with 95% intervals, volume, spreads and the week's biggest moves). In Claude Code, `/weekly-report` runs both and writes a summary to `reports/<week>/`. The numbers come from tested code in `pma/`; the agents run it and explain the results. See [agents/README.md](agents/README.md).
+
+```bash
+uv run python -m pma.edge --week 2026-12-07                       # market checks, no AI needed
+uv run python -m pma.portfolio report --week 2026-12-07 --sample  # portfolio report on the sample fills
+```
+
 ## Project layout
 
 ```
 pma/          the pipeline code
 config/       sports.yaml: which Kalshi series to pull and when each sport is in season
 tests/        unit tests
-agents/       Claude Code agent skills (SKILL.md) for weekly analysis
+.claude/      Claude Code skills (SKILL.md) and agents for the weekly analysis
+agents/       how the agents work, and a template for private skills
+examples/     made-up sample fills for trying the portfolio report
 .github/      the weekly GitHub Actions workflow
 ```
 

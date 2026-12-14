@@ -39,7 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # full version: setup-uv has no short v10 tag
         with:
           python-version: "3.12"
           enable-cache: true

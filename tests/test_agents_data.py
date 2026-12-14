@@ -289,3 +289,14 @@ def test_report_renders(tmp_path):
     bets = portfolio.build_bets(f, MARKETS.__getitem__, {"KXNHLGAME": "NHL"})
     md, data = portfolio.report(bets, W2, portfolio.execution(f, pd.DataFrame()))
     assert "Bets this week (1)" in md and data["total"][0]["wins"] == 1
+
+
+def test_stats_counts_rows_per_sport_and_table(local_ds):
+    from pma.dataset import stats, stats_table
+
+    st = stats(local_ds).set_index("table")
+    assert st.loc["trades", "rows"] == 5 and st.loc["trades", "files"] == 2
+    assert st.loc["markets", "rows"] == 4 and st.loc["candles", "rows"] == 3
+    assert str(st.loc["trades", "first_week"]) == "2026-11-30"
+    md = stats_table(stats(local_ds), markdown=True)
+    assert "| NHL | 5 | 3 | 4 | 2026-11-30 to 2026-12-07 | 2 |" in md and "**Total**" in md

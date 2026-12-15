@@ -152,7 +152,7 @@ uv run python -m pma.portfolio report --week 2026-12-07 --sample  # portfolio re
 
 [`examples/market-edge-example.md`](examples/market-edge-example.md) is a real report from the market-edge analyst for the week of 2026-12-07, using the full history in S3. The agent ran `pma.edge`, checked which patterns fall outside their 95% intervals, compared them with Kalshi's fee and wrote it up per sport.
 
-In every sport the same pattern holds over the full history: longshots win more often than their price says and favorites less often. For example, NBA markets trading at 86-90¢ won 82.3% of the time (95% interval 80.7% to 83.8%), and NFL markets at 1-5¢ won 7.5% (5.7% to 9.8%) against an average price of 2.5¢.
+In every sport the same pattern holds over the full history: longshots win more often than their price says and favorites less often. For example, NBA markets trading at 86-90¢ won 82.3% of the time (95% interval 80.7% to 83.8%), and NFL markets at 1-5¢ won 7.5% (5.7% to 9.8%) against an average price of 2.5¢. Most of this gap comes from how prices are averaged within a band rather than from a mispricing you could trade; the report explains why.
 
 ## Verification
 

@@ -6,6 +6,8 @@ Written by the `market-edge-analyst` agent from `pma.edge` output (`market-edge.
 
 **The pattern in every sport is the same:** cheap YES contracts (longshots) won more often than their price, and expensive ones (favorites) won less often. The gaps are several times larger than the fee at the tails and shrink to within noise, or below the fee, in the middle.
 
+**Does this hold up in practice? Mostly no.** These numbers average every trade a market made inside a price band. A losing market tends to sit at 1–2¢ near the end and trade a lot there, while a winner that only dips briefly trades near the top of the band. That pulls the band's average price below what a buyer could really have paid, so the "edge" looks bigger than it is. Favorites show the same effect in reverse. Separate tests outside this repo bought at one real price per market (the first trade at each level) and found no usable edge. Read the calibration as a description of where trading happened, not as a strategy.
+
 ## ATP
 
 - **Calibration (69 weeks):** the price falls outside the interval in 1-20¢ (+1.2 to +4.0 pts) and in 41-50¢ and 56-99¢ (−1.4 to −5.3 pts). 21-40¢ and 51-55¢ are within noise. The largest is 91-95¢: −5.3 pts against a fee of about 0.5¢, mirrored by 6-10¢ at +4.0 pts. In 41-50¢ the gap (−1.5 pts) is smaller than the ~1.7¢ fee there.

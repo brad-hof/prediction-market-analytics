@@ -24,7 +24,7 @@ General, public checks on how Kalshi sports markets priced outcomes. Every numbe
 3. **Read** `reports/<WEEK>/market-edge.data.md` (and the `.json` for exact values).
 4. **Write** `reports/<WEEK>/market-edge.md`, one section per sport, at most about 300 words each:
    - **Calibration:** name the price bands where the average price falls *outside* the 95% interval
-     for the win rate. Those are the mispricings the data supports; the rest are within noise.
+     for the win rate. Those are the gaps the data supports; the rest are within noise.
      Compare each one with Kalshi's taker fee, which is about 7 × p × (1 − p) cents per contract at
      price p (1.75¢ at 50¢, 0.63¢ at 10¢ or 90¢): an edge smaller than the fee isn't usable by a taker.
      Each game has two markets (YES on one team is close to NO on the other), so a band and its mirror
@@ -45,3 +45,8 @@ General, public checks on how Kalshi sports markets priced outcomes. Every numbe
   dollar. Say "before fees" when you quote it.
 - Don't call a pattern real if its interval includes the price.
 - Describe the market; don't give betting advice.
+- Right after the overall summary, say that the calibration gaps mostly don't hold up in practice: each
+  market's price in a band is the average of all its trades there, and losing markets trade heavily near
+  1-2¢ at the end (winning favorites near 98-99¢), which pulls the average away from a price a buyer could
+  really have paid. Tests that bought at one real price per market found no usable edge. Treat the
+  calibration as a description of where trading happened, not as a strategy.

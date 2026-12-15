@@ -42,11 +42,20 @@ flowchart LR
 
 ## Dataset size
 
-<!-- Filled in from `uv run python -m pma.dataset stats --markdown` once the full backfill is uploaded. -->
+In S3 as of the week of 2026-12-07: **327.2 million trades and 73.1 million 1-minute candles, about 400 million rows** in 8.2 GB of Parquet.
 
-_The table below is filled in when the full backfill has been uploaded._
+| Sport | Trades | Candles (1-min) | Market rows | Weeks covered | Weeks | Parquet size |
+|---|---:|---:|---:|---|---:|---:|
+| ATP | 36,662,612 | 8,554,800 | 13,756 | 2025-06-16 to 2026-12-07 | 69 | 0.95 GB |
+| ATP Challenger | 70,073,114 | 8,767,553 | 27,890 | 2026-01-12 to 2026-12-07 | 48 | 1.65 GB |
+| MLB | 54,894,064 | 11,493,180 | 12,374 | 2025-04-14 to 2026-10-26 | 81 | 1.44 GB |
+| NBA | 61,258,443 | 8,892,043 | 5,686 | 2025-04-14 to 2026-12-07 | 63 | 1.52 GB |
+| NCAAB | 43,806,229 | 17,398,633 | 19,268 | 2025-10-27 to 2026-12-07 | 32 | 1.13 GB |
+| NFL | 45,820,403 | 9,893,115 | 4,114 | 2025-05-19 to 2026-12-07 | 70 | 1.08 GB |
+| NHL | 14,721,228 | 8,057,504 | 6,542 | 2025-04-14 to 2026-12-07 | 60 | 0.42 GB |
+| **Total** | **327,236,093** | **73,056,828** | 89,630 | 2025-04-14 to 2026-12-07 | | 8.19 GB |
 
-Counts come from `uv run python -m pma.dataset stats`, which reads only each Parquet file's footer. "Market rows" counts a market once for every week it was open.
+A week is stored only if the sport had markets open that week, so off-season weeks have no files. Counts come from `uv run python -m pma.dataset stats`, which reads only each Parquet file's footer. "Market rows" counts a market once for every week it was open.
 
 ## Data schema
 
@@ -141,17 +150,29 @@ uv run python -m pma.portfolio report --week 2026-12-07 --sample  # portfolio re
 
 ## Example output
 
-<!-- examples/market-edge-example.md: the market-edge analyst's report from a /weekly-report run on the full history. -->
+[`examples/market-edge-example.md`](examples/market-edge-example.md) is a real report from the market-edge analyst for the week of 2026-12-07, using the full history in S3. The agent ran `pma.edge`, checked which patterns fall outside their 95% intervals, compared them with Kalshi's fee and wrote it up per sport.
 
-_A market-edge report written by the agent is added here when the full backfill has been uploaded._
+In every sport the same pattern holds over the full history: longshots win more often than their price says and favorites less often. For example, NBA markets trading at 86-90¢ won 82.3% of the time (95% interval 80.7% to 83.8%), and NFL markets at 1-5¢ won 7.5% (5.7% to 9.8%) against an average price of 2.5¢.
 
 ## Verification
 
 `pma.verify` checks the rebuilt history against an earlier, independently written pull of the same Kalshi data. For every market it compares the number of trades and the total contracts over the time both sources cover, and writes a report listing any market that differs. Point it at the earlier files with `config/verify_sources.local.yaml` (copy the `.example` file).
 
-<!-- Results per sport go here once verify has run on the full backfill. -->
+Results for the full backfill (2026-12-15), over the time both sources cover:
 
-_Results are added here when the full backfill has been verified._
+| Sport | Shared markets | Identical | Trades, earlier pull | Trades, backfill | Markets only in the backfill |
+|---|---:|---:|---:|---:|---:|
+| ATP | 10,329 | 10,325 | 35,079,073 | 35,079,363 | 3 |
+| ATP Challenger | 21,337 | 21,326 | 53,705,054 | 53,705,938 | 0 |
+| MLB | 9,382 | 9,382 | 54,894,064 | 54,894,064 | 0 |
+| NBA | 2,902 | 2,902 | 45,153,317 | 46,290,896 | 136 |
+| NCAAB | 12,231 | 12,197 | 34,515,049 | 34,520,784 | 12 |
+| NFL | 864 | 864 | 33,545,924 | 35,257,814 | 196 |
+| NHL | 3,799 | 3,788 | 12,165,952 | 12,165,967 | 0 |
+
+- **Nothing is missing:** no market in the earlier pull is absent from the backfill, and in every market that differs the backfill has *more* trades, never fewer.
+- **Markets only in the backfill** are ones the earlier pulls left out: NFL preseason games, some NBA preseason and playoff games, and markets that opened after an earlier pull ended.
+- **Differing markets:** for NCAAB, ATP and ATP Challenger they are games from early November 2026 that were still trading when the earlier pulls stopped. For NHL, 11 of 3,799 markets have 1–4 extra trades each (15 trades in total) that the earlier pull missed.
 
 ## Project layout
 
@@ -167,4 +188,4 @@ examples/     made-up sample fills for trying the portfolio report
 
 ## Disclaimer
 
-This is a personal project, not affiliated with or endorsed by Kalshi. Nothing here is financial or betting advice. The repository contains no Kalshi market data: it shows how the dataset is built from Kalshi's public API, and anyone running it pulls the data themselves.
+This is a personal project, not affiliated with or endorsed by Kalshi. Nothing here is financial or betting advice. The repository contains no raw Kalshi market data, only summary statistics in the example report: it shows how the dataset is built from Kalshi's public API, and anyone running it pulls the data themselves.
